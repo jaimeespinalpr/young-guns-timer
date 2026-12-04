@@ -46,6 +46,12 @@ function render(){
   $('next').textContent=format(next?.duration??0);$('next-text').textContent=`${$('next-label').textContent} ${$('next').textContent}`;
   $('round').textContent=done?0:(part.type==='between'||part.type==='cool'?0:config.rounds-part.round+1);
   $('cycle').textContent=done||part.type==='cool'?0:config.cycles-part.cycle+1;
+  for(const id of ['round','cycle'])$(id).toggleAttribute('data-wide',$(id).textContent.length>1);
+  for(const button of document.querySelectorAll('[data-count]')){
+    const key=button.dataset.count, next=config[key]+Number(button.dataset.step);
+    button.disabled=(begun&&!done)||next<caps[key][0]||next>caps[key][1];
+  }
+
   const action=running?'PAUSE':done?'RESTART':begun?'RESUME':'START';
   $('play-label').textContent=action;$('play').setAttribute('aria-label',action);$('play').dataset.running=String(running);
   $('play-symbol').setAttribute('href',running?'#i-pause':'#i-play');
@@ -70,6 +76,13 @@ $('volume').oninput=e=>{volume=Number(e.target.value)/100;store.set('volume',vol
 document.querySelectorAll('[data-cue]').forEach(b=>b.onclick=()=>{enableSound();cue(b.dataset.cue);if(b.dataset.cue==='count3'){cue('count2',.45);cue('count1',.9);}});
 $('voice').onchange=e=>{voice=e.target.checked;store.set('voice',voice);};$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.body.requestFullscreen();}catch{$('notice').textContent='Pantalla completa no disponible en este navegador.';}};
 $('laps').onclick=()=>{const list=$('entries');list.replaceChildren();for(const row of log.slice(0,30)){const li=document.createElement('li');li.textContent=`${row.name} · ${new Date(row.when).toLocaleString('es')}`;list.append(li);}if(!list.children.length){const li=document.createElement('li');li.textContent='Aún no hay entrenamientos completados.';list.append(li);}$('history').showModal();};$('close').onclick=()=>$('history').close();
+for(const button of document.querySelectorAll('[data-count]'))button.onclick=()=>{
+  const key=button.dataset.count, next=config[key]+Number(button.dataset.step);
+  if((begun&&parts[index])||next<caps[key][0]||next>caps[key][1])return;
+  config={...config,[key]:next};
+  store.set(timerMode==='rounds'?'lastRounds':'last',config);
+  reset();fill();selectOptions();
+};
 function openEditor(){fill();selectOptions();$('notice').textContent='';$('editor').showModal();}
 for(const id of ['edit','edit-time','more-edit'])$(id).onclick=openEditor;
 $('close-editor').onclick=()=>$('editor').close();
