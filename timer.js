@@ -13,24 +13,32 @@ const $=id=>document.getElementById(id), form=$('program');
 const store={get(k,f){try{return JSON.parse(localStorage.getItem('yg.timer.'+k))??f;}catch{return f;}},set(k,v){try{localStorage.setItem('yg.timer.'+k,JSON.stringify(v));return true;}catch{return false;}}};
 let customs=store.get('routines',[]), log=store.get('history',[]), muted=store.get('muted',false), voice=store.get('voice',false);if(!Array.isArray(customs))customs=[];if(!Array.isArray(log))log=[];
 let config=normalize(store.get('last',referencePreset)),parts=[],index=0,left=0,deadline=0,running=false,begun=false,logged=false,lastSecond=-1,ctx;
-function enableSound(){if(muted)return;try{const A=window.AudioContext||window.webkitAudioContext;if(!ctx&&A)ctx=new A();if(ctx?.state==='suspended')ctx.resume().catch(()=>{});}catch{}}
-const cues={prepare:[[420,0,.14],[630,.17,.21]],work:[[710,0,.25],[980,.13,.37]],rest:[[590,0,.20],[380,.18,.30]],between:[[590,0,.18],[450,.16,.19],[320,.33,.30]],cool:[[500,0,.17],[390,.14,.23]],done:[[520,0,.23],[690,.16,.25],[880,.34,.45]],count3:[[720,0,.10]],count2:[[840,0,.10]],count1:[[1000,0,.12]]};
+const cueNames=['prepare','work','rest','between','cool','done','count3','count2','count1'];
+const cueFiles=new Map(cueNames.map(name=>[name,fetch(`audio/${name}.wav`).then(r=>{
+  if(!r.ok)throw new Error(`Sound ${r.status}`);return r.arrayBuffer();
+}).catch(()=>null)]));
+const decoded=new Map();
 let volume=Math.min(1,Math.max(0,Number(store.get('volume',.78))||0)),master;
-function cue(type,at=0){
-  if(muted||!ctx)return;
-  const play=()=>{
-    if(muted||ctx.state!=='running')return;
-    if(!master){master=ctx.createGain();master.gain.value=volume;master.connect(ctx.destination);}
-    for(const [hz,delay,d] of cues[type]||[]){
-      const t=ctx.currentTime+at+delay;
-      for(const [ratio,level,decay] of [[1,.28,1],[2.01,.09,.63],[2.72,.065,.43],[4.05,.032,.28]]){
-        const o=ctx.createOscillator(),g=ctx.createGain(),end=t+d*decay;
-        o.frequency.value=hz*ratio;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(level,t+.006);g.gain.exponentialRampToValueAtTime(.0001,end);
-        o.connect(g).connect(master);o.start(t);o.stop(end+.01);o.onended=()=>{o.disconnect();g.disconnect();};
-      }
+function enableSound(){
+  if(muted)return;
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!ctx&&Audio){
+      ctx=new Audio();master=ctx.createGain();master.gain.value=volume;master.connect(ctx.destination);
+      for(const [name,file] of cueFiles)decoded.set(name,file.then(bytes=>bytes&&ctx.decodeAudioData(bytes)).catch(()=>null));
     }
-  };
-  if(ctx.state==='running')play();else ctx.resume().then(play,()=>{});
+    if(ctx&&ctx.state!=='running')return ctx.resume().catch(()=>{});
+  }catch{}
+}
+function cue(type,at=0){
+  if(muted||!ctx||volume===0||!decoded.has(type))return;
+  const requested=performance.now();
+  const ready=ctx.state==='running'?Promise.resolve():ctx.resume().catch(()=>{});
+  Promise.all([ready,decoded.get(type)]).then(([,buffer])=>{
+    if(!buffer||muted||volume===0||ctx.state!=='running'||performance.now()-requested>550)return;
+    const source=ctx.createBufferSource();source.buffer=buffer;source.connect(master);
+    source.onended=()=>source.disconnect();source.start(ctx.currentTime+at);
+  });
 }
 function announce(type){if(muted)return;cue(type);if(voice&&window.speechSynthesis){const es=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('es'));if(es){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(labels[type]);u.voice=es;u.lang=es.lang;speechSynthesis.speak(u);}}}
 const phaseWords={prepare:'PREPARE',work:'WORK',rest:'REST',between:'REST BETWEEN CYCLES',cool:'COOLDOWN',done:'DONE'};
